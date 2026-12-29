@@ -1,13 +1,13 @@
 # small-molecule-md
 
 A reproducible workflow for **bulk molecular dynamics of organic small molecules** — conjugated
-cores carrying different side chains — on an HPC cluster with Slurm. It automates the whole
+cores carrying different side chains — on an HPC cluster. It automates the whole
 pipeline from SMILES to analysed trajectories, with **convergence-controlled** equilibration and
-per-molecule provenance, and is **molecule-agnostic**: you describe your molecules in a CSV and
+per-molecule provenance. The workflow is **molecule-agnostic**: you provide your SMILES in a CSV and
 everything else is driven by config files.
 
 Built and run on **KCL CREATE** (SLURM, L40S / A100 GPUs); the cluster-specific settings live in
-one config file, so adapting it to another SLURM cluster is a config change, not a code change.
+one `.yaml` config file, so it can be easily adapted for another SLURM cluster.
 
 ## What it does
 
