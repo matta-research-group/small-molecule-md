@@ -1,0 +1,80 @@
+# Slurm settings per stage, read by scripts/submit_pipeline.py (needs pyyaml).
+# Values override the defaults in the #SBATCH header of each slurm/*.sbatch file.
+# Check live limits with: sinfo / scontrol show partition <name>
+
+account: kcl            # added only for matta_gpu (kcl is also the default account on CREATE)
+n_replicas: 1           # replicas per molecule that go through cooling + production (override: submit_pipeline.py --replicas N)
+snapshot_pool: 5        # decorrelated hot-stage snapshots anneal always saves, so more replicas later never rerun the hot stage
+md_group_by: stub       # default MD mode: molecules of one stub share one GPU job (single = one job per molecule)
+md_group_size: 3        # molecules per GPU job (e.g. the 3 side-chain variants of a core)
+
+# Nodes never used for GPU stages (presto_fit, anneal, production). Passed as sbatch --exclude, also on self-resubmits.
+# Remove a node here once CREATE has fixed it.
+gpu_exclude_nodes:
+  - arc-hpc-comp202     # 21 Dec 2026: nvidia-smi sees the A100 but cuInit() = 100 (CUDA_ERROR_NO_DEVICE); see diagnostics/diag_202_39464076.log
+
+stages:
+  prepare:
+    partition: cpu
+    cpus: 4
+    mem: 8G
+    time: "01:00:00"
+  presto_fit:
+    partition: biomed_a100_gpu,matta_gpu   # whichever frees a GPU first (both non-interruptible)
+                                 # matta_gpu (arc-hpc-comp222, 6 GPUs, 90-day limit) is the alternative. NEVER interruptible_gpu.
+    gres: gpu:1
+    cpus: 8
+    mem: 32G
+    time: "02:00:00"       # pilot 22 Dec 2026: ~35 min per 77-atom stub on an L40S (matta_gpu); ~3.5x margin
+    max_concurrent: 4
+  build:
+    partition: cpu
+    cpus: 4
+    mem: 16G
+    time: "02:00:00"
+    max_concurrent: 50
+  pack:
+    partition: cpu
+    cpus: 8                # whole-box PME minimisation on CPU is the slow part
+    mem: 16G
+    time: "02:00:00"
+    max_concurrent: 50
+  anneal:
+    partition: biomed_a100_gpu,matta_gpu   # starts on whichever frees a GPU first (restart via portable state.xml); interruptible_gpu opt-in only
+    gres: gpu:1
+    cpus: 4
+    mem: 16G
+    time: "2-00:00:00"     # 48 h
+    max_concurrent: 4      # per-user cap is 8 A100s across ALL stages
+  production:
+    partition: biomed_a100_gpu,matta_gpu
+    gres: gpu:1
+    cpus: 4
+    mem: 16G
+    time: "2-00:00:00"
+    max_concurrent: 4
+  md_group:                    # anneal/production in grouped mode (resources scale with the group size)
+    partition: biomed_a100_gpu,matta_gpu
+    gres: gpu:1
+    cpus_per_molecule: 4
+    mem_per_molecule: 16G
+    cpus: 12                   # placeholders (cpus/mem are recomputed from the group size)
+    mem: 48G
+    time: "2-00:00:00"
+    max_concurrent: 4
+  analysis:                    # offline aggregation analysis + UMAP Tg per molecule x replica
+    partition: cpu
+    cpus: 4
+    mem: 24G
+    time: "06:00:00"
+    max_concurrent: 20
+  qc:
+    partition: cpu
+    cpus: 2
+    mem: 8G
+    time: "00:30:00"
+
+# Used only with --interruptible-md. Jobs can be killed and are NOT requeued by CREATE.
+interruptible:
+  partition: interruptible_gpu
+  time: "1-00:00:00"

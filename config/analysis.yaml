@@ -1,0 +1,15 @@
+# Analysis settings (offline job; the runner's live analysis takes the same keys under `analysis:` in a protocol).
+stride_ps: 50                 # frames analysed from the 300 K production segment
+cc_rdf_positions:             # carbons (counted from the core) used for the C-C RDF, by side-chain type
+  alkyl: [3, last]            # alkyl chain: 3rd and last carbon from the core
+  spacer_glycol: [3]          # spacer+glycol chain: 3rd carbon of the spacer
+  glycol: []                  # O-O only
+thresholds:                   # pi-stacking (ours primary; armadillo's criteria reported alongside)
+  ff_d: 4.4                   # face-to-face: centre distance (A)
+  ff_theta: 30.0              #               angle between ring normals (deg)
+  ff_offset: 2.0              #               lateral offset (A)
+  t_d: 5.5                    # T-shaped: centre distance (A)
+  t_theta: 60.0               #           angle between ring normals (deg)
+  rdf_rmax: 20.0
+  rdf_dr: 0.1
+  peak_search_rmax: 10.0      # first RDF peak searched below this distance (A)

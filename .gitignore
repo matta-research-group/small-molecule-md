@@ -1,0 +1,23 @@
+# data / outputs (never commit)
+runs/
+results/
+trajectories/
+viz_export/
+wandb/
+*.dcd
+*.chk
+*.npz
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# marimo / editor
+**/__marimo__/
+.DS_Store

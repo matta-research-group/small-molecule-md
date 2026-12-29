@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "small-molecule-md"
+version = "0.1.0"
+description = "Convergence-controlled bulk MD workflow for organic small molecules, with a structural-decorrelation gate"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+# The cluster pipeline (mdwf) runs inside the conda/mamba env from envs/openmm_prod.yml and is not
+# installed via pip there. These deps cover a local install for the gate, the notebook and tests.
+dependencies = ["numpy>=1.21", "pyyaml>=5"]
+
+[project.optional-dependencies]
+analysis = ["MDAnalysis>=2.0", "pandas", "scikit-learn", "umap-learn", "pwlf", "networkx"]
+viz = ["marimo", "MDAnalysis>=2.0"]
+test = ["pytest>=7"]
+
+[project.scripts]
+decorrgate = "mdwf.decorr.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

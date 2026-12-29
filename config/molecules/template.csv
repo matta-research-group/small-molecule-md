@@ -1,0 +1,3 @@
+id,smiles,core,side_chain,name
+MOL_A,CCCCCCc1ccc(-c2ccc(-c3ccc(-c4ccc(CCCCCC)s4)s3)s2)s1,4T,hexyl,example: quaterthiophene with hexyl chains
+MOL_B,COCCOCCOCCc1ccc(-c2ccc(-c3ccc(-c4ccc(CCOCCOCCOC)s4)s3)s2)s1,4T,oeg3,example: same core with triethylene-glycol chains

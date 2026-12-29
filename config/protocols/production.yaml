@@ -1,0 +1,21 @@
+# One job per molecule x replica: starts from anneal snapshot r, velocities redrawn at the first segment's T.
+stage: production
+timestep_fs: 2.0              # decided 22 Dec 2026: 2 fs with X-H constraints (standard MD practice)
+constraints: HBonds           # X-H bonds fixed at the fitted presto r0 (none -> 1 fs)
+friction_per_ps: 1.0
+barostat_frequency: 25
+report_every_ps: 1.0          # log.csv and NaN check interval
+wandb_every_ps: 10.0          # W&B scalars (log.csv keeps every report_every_ps)
+temperature_warn_avg_ps: 50.0 # warn when the running mean of T - T_target over this window exceeds temperature_warn_K
+temperature_warn_K: 10.0
+trajectory_every_ps: 100.0
+checkpoint_every_min: 30
+progress_every_min: 10
+seed: 2026                    # + replica number
+convergence:
+  property: density
+  max_drift_percent: 0.5      # a 300 K glass keeps relaxing slowly: revisit after the first runs
+segments:
+  - {name: cool, ensemble: NPT, T_start_K: 650.0, T_end_K: 300.0, rate_K_per_ns: 5.0, T_update_ps: 10.0, P_bar: 1.0}
+  - {name: equilibrate, ensemble: NPT, T_K: 300.0, P_bar: 1.0, min_ns: 60.0, window_ns: 20.0, extend_ns: 10.0, max_ns: 150.0}
+  - {name: production, ensemble: NPT, T_K: 300.0, P_bar: 1.0, length_ns: 40.0, trajectory_every_ps: 10.0}

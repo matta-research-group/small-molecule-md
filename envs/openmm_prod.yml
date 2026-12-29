@@ -1,0 +1,28 @@
+# MD env (no AmberTools, packmol pinned to the legacy Fortran release). Install with envs/install_envs.sh.
+# presto lives in its OWN pixi env, never here.
+name: openmm_prod
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - openmm=8.1.1
+  - openff-toolkit=0.18.0
+  - openff-interchange=0.5.2
+  - openff-nagl              # AshGC charges (openff-gnn-am1bcc-1.0.0.pt)
+  - openff-nagl-models
+  - packmol>=21.1,<100       # conda-forge >=100 is the Julia rewrite: do not use
+  - rdkit
+  - numpy
+  - pandas
+  - pyyaml
+  - mdtraj
+  - wandb
+  - mdanalysis=2.11.0        # analysis (aggregation, RDF, stacking, order); distance calcs via distopia
+  - distopia>=0.4
+  - networkx
+  - umap-learn=0.5.9         # Tg (Turney & Matta UMAP method); versions as in the paper
+  - scikit-learn=1.7.2
+  - pwlf
+  - pip
+# NOTE: do not add ambertools. Its bundled packmol 20.14.3 disables PBC packing.
+# AshGC (NAGL openff-gnn-am1bcc-1.0.0.pt): openff-nagl-models must ship that model file.

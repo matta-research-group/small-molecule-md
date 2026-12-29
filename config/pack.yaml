@@ -1,0 +1,8 @@
+# Stage `pack` settings (frozen into <run>/batch/inputs/pack.yaml at --phase prepare). Molecule-agnostic.
+n_molecules: 100              # copies per box; raised automatically per molecule if the box-size check fails
+pack_density: 0.1             # g/cm3: dilute packing, densified in the hot NPT stage (Han 2017)
+expected_final_density: 1.1   # g/cm3: only for the box-size check (box at this density must hold molecule + cutoff)
+tolerance_angstrom: 2.0       # packmol tolerance
+n_conformers: 20              # ETKDG ensemble; each minimised in vacuum with <ID>.offxml (+ E/Z restraint)
+conformer_seed: 2026
+minimise_max_iterations: 2000 # whole-box check minimisation (energy and forces must be finite)

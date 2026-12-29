@@ -1,0 +1,45 @@
+# TEST ONLY: same structure and engine settings as config/protocols/anneal.yaml, lengths cut to ~0.1-0.3 ns,
+# drift threshold loose. Used by the end-to-end runner test, never for production data.
+stage: anneal
+timestep_fs: 2.0
+constraints: HBonds
+friction_per_ps: 1.0
+barostat_frequency: 25
+report_every_ps: 1.0
+trajectory_every_ps: 10.0
+checkpoint_every_min: 1
+progress_every_min: 1
+seed: 2026
+convergence:
+  property: density
+  max_drift_percent: 50.0
+segments:
+- name: minimise
+  type: minimise
+  max_iterations: 5000
+  tolerance_kj_mol_nm: 10.0
+- name: heat
+  ensemble: NVT
+  T_start_K: 300.0
+  T_end_K: 650.0
+  length_ns: 0.02
+  T_update_ps: 1.0
+- name: compress
+  ensemble: NPT
+  T_K: 650.0
+  P_bar: 100.0
+  min_ns: 0.06
+  window_ns: 0.02
+  extend_ns: 0.02
+  max_ns: 0.12
+- name: melt
+  ensemble: NPT
+  T_K: 650.0
+  P_bar: 1.0
+  min_ns: 0.06
+  window_ns: 0.02
+  extend_ns: 0.02
+  max_ns: 0.12
+  snapshots:
+    n: 5
+    from_last_ns: 0.04
