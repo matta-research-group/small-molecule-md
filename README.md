@@ -144,6 +144,64 @@ Everything molecule-specific is **data**, not code:
 pip install -e . && pytest        # decorrelation-gate unit tests (synthetic, NumPy only)
 ```
 
+## Citing and acknowledgements
+
+This workflow is a thin layer over excellent open-source software. If you use it, please cite the
+tools you actually relied on. See [CITATION.cff](CITATION.cff) for machine-readable metadata.
+
+**Force field and parametrisation**
+- **presto** — bespoke torsion fitting against AIMNet2. Repo: https://github.com/cole-group/presto (v0.9.0).
+- **presto-polymer-frag** — side-chain truncation and parameter transfer (Matta Research Group):
+  https://github.com/matta-research-group/presto-polymer-frag.
+- **OpenFF Toolkit / Interchange / NAGL** — base force field (Sage), system construction, and
+  graph-neural-network AM1-BCC ("AshGC") charges (`openff-gnn-am1bcc-1.0.0`):
+  https://github.com/openforcefield/openff-toolkit ·
+  https://github.com/openforcefield/openff-interchange ·
+  https://github.com/openforcefield/openff-nagl ·
+  https://github.com/openforcefield/openff-nagl-models.
+- **RDKit** — cheminformatics and conformer generation: https://www.rdkit.org.
+
+**Simulation and system building**
+- **OpenMM** — MD engine. Eastman, P. *et al.* "OpenMM 8: Molecular Dynamics Simulation with Machine
+  Learning Potentials." *J. Phys. Chem. B* **2024**, *128*, 109–116.
+  [doi:10.1021/acs.jpcb.3c06662](https://doi.org/10.1021/acs.jpcb.3c06662) · https://openmm.org.
+- **packmol** — initial box packing. Martínez, L. *et al.* *J. Comput. Chem.* **2009**, *30*,
+  2157–2164. [doi:10.1002/jcc.21224](https://doi.org/10.1002/jcc.21224) · https://m3g.github.io/packmol.
+
+**Analysis**
+- **MDAnalysis** — trajectory analysis. Michaud-Agrawal, N. *et al.* *J. Comput. Chem.* **2011**, *32*,
+  2319–2327 [doi:10.1002/jcc.21787](https://doi.org/10.1002/jcc.21787); Gowers, R. J. *et al.* *Proc.
+  15th Python in Science Conf.* **2016**, 98–105
+  [doi:10.25080/Majora-629e541a-00e](https://doi.org/10.25080/Majora-629e541a-00e) · https://www.mdanalysis.org.
+- **distopia** — SIMD distance kernels used by MDAnalysis: https://github.com/MDAnalysis/distopia.
+- **MDTraj** — trajectory I/O. McGibbon, R. T. *et al.* *Biophys. J.* **2015**, *109*, 1528–1532.
+  [doi:10.1016/j.bpj.2015.08.015](https://doi.org/10.1016/j.bpj.2015.08.015) · https://www.mdtraj.org.
+- **NetworkX** — aggregate-network analysis. Hagberg, A. A.; Schult, D. A.; Swart, P. J. "Exploring
+  Network Structure, Dynamics, and Function using NetworkX." *Proc. 7th Python in Science Conf.
+  (SciPy 2008)*, 11–15 · https://networkx.org. The percolation construction is inspired by **kugupu**
+  (https://github.com/kugupu/kugupu).
+
+**Glass transition, clustering, fitting**
+- **Tg (UMAP) method** — Turney, H. N.; Matta, M. "More accurate and reproducible glass transition
+  temperature calculation with unsupervised machine learning and neural network charges." *ChemRxiv*
+  (preprint). *(Update this entry with the final DOI / published reference.)*
+- **scikit-learn** — Pedregosa, F. *et al.* *J. Mach. Learn. Res.* **2011**, *12*, 2825–2830 ·
+  https://scikit-learn.org.
+- **umap-learn** — McInnes, L.; Healy, J.; Melville, J. "UMAP: Uniform Manifold Approximation and
+  Projection for Dimension Reduction." *arXiv*:1802.03426 (2018); McInnes *et al.* *J. Open Source
+  Softw.* **2018**, *3*(29), 861 [doi:10.21105/joss.00861](https://doi.org/10.21105/joss.00861) ·
+  https://github.com/lmcinnes/umap.
+- **pwlf** — piecewise-linear (dilatometric) Tg fit: https://github.com/cjekel/piecewise_linear_fit_py.
+
+**Numerics, infrastructure, visualisation**
+- **NumPy** — Harris, C. R. *et al.* *Nature* **2020**, *585*, 357–362.
+  [doi:10.1038/s41586-020-2649-2](https://doi.org/10.1038/s41586-020-2649-2).
+- **pandas** — https://pandas.pydata.org · **PyYAML** — https://pyyaml.org.
+- **Weights & Biases** — experiment tracking: https://wandb.ai.
+- **marimo** — reactive notebooks (`notebooks/box_viewer.py`): https://marimo.io.
+- **Molecular Nodes** — Blender-based 3D rendering: https://github.com/BradyAJohnston/MolecularNodes.
+- **pixi** — environment manager for the presto env: https://pixi.sh.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

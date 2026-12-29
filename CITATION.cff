@@ -1,0 +1,119 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software, please cite it using the metadata below, together with
+  the underlying tools listed in the README "Citing and acknowledgements" section
+  (OpenMM, OpenFF, RDKit, packmol, MDAnalysis, NetworkX, scikit-learn, UMAP, presto, ...).
+title: "small-molecule-md"
+abstract: >-
+  A convergence-controlled bulk molecular-dynamics workflow for organic small molecules:
+  bespoke torsion fitting on side-chain-truncated cores (presto) with parameter transfer,
+  packmol box building, annealing and 300 K production under density-drift convergence
+  control, aggregation / pi-stacking / nematic-order / RDF / network / glass-transition
+  analysis, and a structural-decorrelation gate.
+type: software
+authors:
+  - family-names: Matta
+    given-names: Micaela
+    affiliation: "King's College London"
+repository-code: "https://github.com/matta-research-group/small-molecule-md"
+license: MIT
+keywords:
+  - molecular dynamics
+  - organic semiconductors
+  - force field
+  - OpenMM
+  - glass transition
+references:
+  - type: article
+    title: "OpenMM 8: Molecular Dynamics Simulation with Machine Learning Potentials"
+    authors:
+      - family-names: Eastman
+        given-names: Peter
+    journal: "Journal of Physical Chemistry B"
+    volume: 128
+    start: 109
+    end: 116
+    year: 2024
+    doi: "10.1021/acs.jpcb.3c06662"
+  - type: article
+    title: "PACKMOL: A package for building initial configurations for molecular dynamics simulations"
+    authors:
+      - family-names: Martínez
+        given-names: Leandro
+      - family-names: Andrade
+        given-names: Ricardo
+      - family-names: Birgin
+        given-names: Ernesto G.
+      - family-names: Martínez
+        given-names: José Mario
+    journal: "Journal of Computational Chemistry"
+    volume: 30
+    start: 2157
+    end: 2164
+    year: 2009
+    doi: "10.1002/jcc.21224"
+  - type: article
+    title: "MDAnalysis: A toolkit for the analysis of molecular dynamics simulations"
+    authors:
+      - family-names: Michaud-Agrawal
+        given-names: Naveen
+      - family-names: Denning
+        given-names: Elizabeth J.
+      - family-names: Woolf
+        given-names: Thomas B.
+      - family-names: Beckstein
+        given-names: Oliver
+    journal: "Journal of Computational Chemistry"
+    volume: 32
+    start: 2319
+    end: 2327
+    year: 2011
+    doi: "10.1002/jcc.21787"
+  - type: conference-paper
+    title: "Exploring Network Structure, Dynamics, and Function using NetworkX"
+    authors:
+      - family-names: Hagberg
+        given-names: Aric A.
+      - family-names: Schult
+        given-names: Daniel A.
+      - family-names: Swart
+        given-names: Pieter J.
+    collection-title: "Proceedings of the 7th Python in Science Conference (SciPy 2008)"
+    start: 11
+    end: 15
+    year: 2008
+  - type: article
+    title: "UMAP: Uniform Manifold Approximation and Projection"
+    authors:
+      - family-names: McInnes
+        given-names: Leland
+      - family-names: Healy
+        given-names: John
+      - family-names: Saul
+        given-names: Nathaniel
+      - family-names: Großberger
+        given-names: Lukas
+    journal: "Journal of Open Source Software"
+    volume: 3
+    issue: 29
+    start: 861
+    year: 2018
+    doi: "10.21105/joss.00861"
+  - type: software
+    title: "presto"
+    notes: "Bespoke torsion fitting against AIMNet2 (v0.9.0)."
+    repository-code: "https://github.com/cole-group/presto"
+  - type: software
+    title: "presto-polymer-frag"
+    notes: "Side-chain truncation and parameter transfer."
+    repository-code: "https://github.com/matta-research-group/presto-polymer-frag"
+  # Glass-transition (UMAP) method — update with the final DOI once published:
+  - type: article
+    title: "More accurate and reproducible glass transition temperature calculation with unsupervised machine learning and neural network charges"
+    authors:
+      - family-names: Turney
+        given-names: Hannah N.
+      - family-names: Matta
+        given-names: Micaela
+    journal: "ChemRxiv (preprint)"
+    year: 2024
