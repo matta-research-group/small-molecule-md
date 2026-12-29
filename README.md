@@ -182,9 +182,10 @@ tools you actually relied on. See [CITATION.cff](CITATION.cff) for machine-reada
   (https://github.com/kugupu/kugupu).
 
 **Glass transition, clustering, fitting**
-- **Tg (UMAP) method** — Turney, H. N.; Matta, M. "More accurate and reproducible glass transition
-  temperature calculation with unsupervised machine learning and neural network charges." *ChemRxiv*
-  (preprint). *(Update this entry with the final DOI / published reference.)*
+- **Tg (UMAP) method** — Turney, H. N.; Matta, M. "Detection of Polymer Glass Transition Temperature
+  with Unsupervised Machine Learning and Neural Network Partial Charges." *Macromolecules* **2026**.
+  [doi:10.1021/acs.macromol.6c01528](https://doi.org/10.1021/acs.macromol.6c01528) · code:
+  https://github.com/matta-research-group/glass_transition_paper.
 - **scikit-learn** — Pedregosa, F. *et al.* *J. Mach. Learn. Res.* **2011**, *12*, 2825–2830 ·
   https://scikit-learn.org.
 - **umap-learn** — McInnes, L.; Healy, J.; Melville, J. "UMAP: Uniform Manifold Approximation and

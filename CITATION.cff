@@ -107,13 +107,14 @@ references:
     title: "presto-polymer-frag"
     notes: "Side-chain truncation and parameter transfer."
     repository-code: "https://github.com/matta-research-group/presto-polymer-frag"
-  # Glass-transition (UMAP) method — update with the final DOI once published:
+  # Glass-transition (UMAP) method:
   - type: article
-    title: "More accurate and reproducible glass transition temperature calculation with unsupervised machine learning and neural network charges"
+    title: "Detection of Polymer Glass Transition Temperature with Unsupervised Machine Learning and Neural Network Partial Charges"
     authors:
       - family-names: Turney
         given-names: Hannah N.
       - family-names: Matta
         given-names: Micaela
-    journal: "ChemRxiv (preprint)"
-    year: 2024
+    journal: "Macromolecules"
+    year: 2026
+    doi: "10.1021/acs.macromol.6c01528"
