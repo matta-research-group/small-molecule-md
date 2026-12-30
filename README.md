@@ -46,7 +46,7 @@ slurm/             one *.sbatch per stage + common.sh (shared bash); runs from s
 src/mdwf/          the pipeline package (prepare, build, pack, presto_job, restraints, md/runner, analysis/*)
 src/mdwf/decorr/    standalone structural-decorrelation convergence gate (see docs/decorrelation-gate.md)
 notebooks/         box_viewer.py — interactive 3D viewer for exported boxes (marimo + MolecularNodes)
-tests/             unit tests for the decorrelation gate
+tests/             unit tests (decorrelation gate; segregation / scattering metrics)
 envs/              openmm_prod.yml (conda/mamba spec) + install_envs.sh
 docs/              extended docs
 ```
@@ -118,6 +118,13 @@ largest-aggregate tracking, node statistics (degree, clustering, assortativity, 
 articulation points), cross-frame Jaccard similarity of the largest cluster, and **3D percolation**
 — a periodic union-find records wrapping vectors so a cluster that spans the box is flagged (0/1/2/3D)
 rather than missed. Needs `networkx` (in the `[analysis]` extra).
+
+**Side-chain segregation & scattering** (`mdwf.analysis.segregation`) adds the structural axis that sits
+alongside π-stacking: the core-vs-side concentration structure factor **S_cc(q)** (low-q peak → segregation
+/ lamellar length `d = 2π/q*`), an electron-weighted powder **I(q)** with the lamellar (100) and π–π (010)
+peaks and d-spacings **reported in GIWAXS conventions** (q in Å⁻¹/nm⁻¹, d in Å/nm — matching experimental
+`lamellar_spacing` / `pi_pi_spacing`), and **glycol-oxygen percolation** (does the glycol phase span the box
+— an ion-channel connectivity proxy for OECTs). See **[docs/segregation-and-scattering.md](docs/segregation-and-scattering.md)**.
 
 `notebooks/box_viewer.py` (marimo + MolecularNodes) is an interactive 3D viewer for boxes exported
 with `scripts/export_viz.py`. `scripts/sync_results.sh` pulls the small analysis outputs to a local

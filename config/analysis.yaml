@@ -13,3 +13,17 @@ thresholds:                   # pi-stacking (ours primary; armadillo's criteria 
   rdf_rmax: 20.0
   rdf_dr: 0.1
   peak_search_rmax: 10.0      # first RDF peak searched below this distance (A)
+
+segregation:                  # side-chain segregation (offline only): S_cc(q) core-vs-side + glycol-O percolation
+  enabled: true
+  sq:                         # concentration structure factor; low-q peak -> lamellar/segregation spacing d=2pi/q*
+    q_max: 1.0                # inverse Angstrom (0.1-0.9 is the segregation/lamellar window)
+    dq: 0.03                  # |q| bin width (inverse Angstrom)
+    every_frames: 5           # compute S(q) every Nth analysed frame (it is the costly part)
+    max_frames: 30            # cap on the number of frames averaged for S(q)
+  xray:                       # electron-weighted powder I(q) for comparison to experimental GIWAXS line cuts
+    enabled: true             # reports lamellar (100) and pi-pi (010) peaks + d-spacings (SCE units) in iq_xray.csv
+    q_max: 2.2                # inverse Angstrom (reach the pi-pi peak ~1.7)
+    dq: 0.02
+  glycol:
+    cutoff_A: 5.5             # ether-O ... ether-O contact cutoff for the glycol-oxygen percolation network

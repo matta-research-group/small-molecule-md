@@ -14,6 +14,14 @@ percolation, cross-frame similarity, kugupu-style contact lifetimes) runs per fr
 sets network.enabled: false, or networkx is not installed (then it is skipped and the rest still runs). It
 adds net_* columns to series.csv, a "network" block to summary.json, and net_jaccard_lag.csv,
 net_consecutive.csv, net_occupancy.csv, net_contact_lifetimes.csv, net_contact_survival.csv.
+
+Side-chain segregation (mdwf.analysis.segregation; enabled unless the analysis yaml sets
+segregation.enabled: false): the core-vs-side concentration structure factor S_cc(q) -> sq_core_side.csv
+plus a "segregation" block in summary.json (lamellar peak q*, spacing d* = 2pi/q*), and, for
+glycol-bearing molecules, per-frame glycol-oxygen percolation gl_* columns in series.csv (an
+ion-transport-channel connectivity proxy for OECTs). An electron-weighted powder I(q) comparable to a
+GIWAXS line cut is written to iq_xray.csv, with the lamellar (100) and pi-pi (010) peak positions and
+d-spacings (in the SCE lamellar_spacing / pi_pi_spacing conventions) under summary.json "segregation".giwaxs.
 """
 
 from __future__ import annotations
@@ -41,6 +49,20 @@ def density_vs_T(log_csv: Path, segment: str = "cool", bin_K: float = 10.0) -> l
         bins.setdefault(key, []).append(float(r["density_g_cm3"]))
     return [{"T_K": k, "density_mean": float(np.mean(v)), "density_sd": float(np.std(v)), "n": len(v)}
             for k, v in sorted(bins.items(), reverse=True)]
+
+
+def atom_Z(u) -> np.ndarray:
+    """Per-atom atomic number (electron count) for the X-ray-weighted I(q). Uses topology elements if
+    present, else nearest element by mass. Covers the elements in these molecules (H,C,N,O,F,P,S,Cl,Br)."""
+    sym2z = {"H": 1, "C": 6, "N": 7, "O": 8, "F": 9, "P": 15, "S": 16, "Cl": 17, "Br": 35}
+    try:
+        els = [str(e).strip().capitalize() for e in u.atoms.elements]
+        if any(els):
+            return np.array([sym2z.get(e, 6) for e in els], dtype=float)
+    except Exception:
+        pass
+    mass2z = {1.0: 1, 12.0: 6, 14.0: 7, 16.0: 8, 19.0: 9, 31.0: 15, 32.1: 16, 35.5: 17, 79.9: 35}
+    return np.array([min(mass2z.items(), key=lambda kv: abs(kv[0] - float(m)))[1] for m in u.atoms.masses], dtype=float)
 
 
 def write_csv(path: Path, rows: list[dict]):
@@ -73,6 +95,11 @@ def main(argv=None) -> int:
     except ImportError as exc:
         net = None
         log.warning("network analysis disabled (%s): install networkx to enable it", exc)
+    try:                                        # segregation reuses network's periodic union-find
+        from mdwf.analysis import segregation as seg
+    except ImportError as exc:
+        seg = None
+        log.warning("segregation metrics disabled (%s)", exc)
 
     cfg = yaml.safe_load(args.config.read_text()) if args.config and args.config.exists() else {}
     mol_dir, out = args.mol_dir.resolve(), args.out.resolve()
@@ -103,6 +130,36 @@ def main(argv=None) -> int:
         log.error("topology atoms %d != %d x %d", u.atoms.n_atoms, n_mol, groups.n_atoms)
         return 1
 
+    # side-chain segregation metrics (offline): S_cc(q) core-vs-side contrast + glycol-O percolation.
+    scfg = cfg.get("segregation", {}) or {}
+    do_seg = scfg.get("enabled", True) and seg is not None
+    na = groups.n_atoms
+    core_local = sorted(groups.core_atoms)
+    side_local = sorted(set(range(na)) - set(groups.core_atoms))
+    oo_local = sorted(getattr(groups, "oo_atoms", []) or [])
+    molbase = (np.arange(n_mol) * na)[:, None]
+    def tile(local):
+        return (molbase + np.asarray(local, dtype=np.int64)[None, :]).ravel() if len(local) else np.array([], dtype=np.int64)
+    core_g, side_g, oo_g = tile(core_local), tile(side_local), tile(oo_local)
+    heavy = np.asarray(u.atoms.masses) > 1.1
+    core_hg = core_g[heavy[core_g]] if len(core_g) else core_g
+    side_hg = side_g[heavy[side_g]] if len(side_g) else side_g
+    sq_cfg = scfg.get("sq", {}) or {}
+    sq_acc = seg.SqAccumulator(q_max=float(sq_cfg.get("q_max", 1.0)), dq=float(sq_cfg.get("dq", 0.03))) if do_seg else None
+    sq_every = int(sq_cfg.get("every_frames", 5))
+    sq_max_frames = int(sq_cfg.get("max_frames", 30))
+    xcfg = scfg.get("xray", {}) or {}
+    do_xray = do_seg and xcfg.get("enabled", True)
+    xray_acc = seg.SqAccumulator(q_max=float(xcfg.get("q_max", 2.2)), dq=float(xcfg.get("dq", 0.02))) if do_xray else None
+    all_heavy_g = np.where(heavy)[0]
+    Z_heavy = atom_Z(u)[all_heavy_g] if do_xray else None
+    gl_cutoff = float((scfg.get("glycol", {}) or {}).get("cutoff_A", 5.5))
+    has_glycol = do_seg and len(oo_local) > 0
+    if do_seg:
+        log.info("segregation on: S(q) core(%d)-vs-side(%d) heavy atoms/mol, glycol-O percolation %s (%d ether-O/mol)",
+                 len(core_hg) // max(n_mol, 1), len(side_hg) // max(n_mol, 1),
+                 "on" if has_glycol else "off (no ether O)", len(oo_local))
+
     last_t, next_t, t0, used = -1e30, None, time.time(), 0
     for ts in u.trajectory:
         t = float(ts.time)
@@ -121,6 +178,14 @@ def main(argv=None) -> int:
             tracker.add(largest, t)
             lifetimes.update(set(G.edges()), t)
             row = {**row, **{f"net_{k}": v for k, v in nrow.items()}}
+        if do_seg:
+            if has_glycol:
+                row.update(seg.glycol_percolation(u.atoms.positions[oo_g], float(ts.dimensions[0]), gl_cutoff))
+            if sq_acc is not None and sq_acc.n_frames < sq_max_frames and used % sq_every == 0:
+                L_now = float(ts.dimensions[0])
+                sq_acc.add(u.atoms.positions[core_hg], u.atoms.positions[side_hg], L_now)
+                if xray_acc is not None:
+                    xray_acc.add_weighted(u.atoms.positions[all_heavy_g], Z_heavy, L_now)
         fa.series.append({"time_ps": t, **row})
         used += 1
     log.info("analysed %d frames in %.0f s", used, time.time() - t0)
@@ -179,6 +244,30 @@ def main(argv=None) -> int:
             "similarity": net_summary["similarity"],
             "contact_lifetimes": net_summary["contact_lifetimes"],
         }
+    # side-chain segregation summary: S_cc(q) lamellar peak + glycol-O percolation means
+    seg_summary = None
+    if do_seg:
+        seg_summary = {}
+        if sq_acc is not None and sq_acc.n_frames:
+            r = sq_acc.result()
+            write_csv(out / "sq_core_side.csv",
+                      [{"q_invA": float(q), "S_cc": float(s)} for q, s in zip(r["q_invA"], r["S_cc"])])
+            seg_summary["sq_core_side"] = {"frames": r["n_frames"], **seg.segregation_peak(r["q_invA"], r["S_cc"])}
+        if xray_acc is not None and xray_acc.n_frames:
+            rx = xray_acc.result()                          # electron-weighted powder I(q) ~ GIWAXS line cut
+            write_csv(out / "iq_xray.csv",
+                      [{"q_invA": float(q), "I": float(s)} for q, s in zip(rx["q_invA"], rx["S_cc"])])
+            seg_summary["giwaxs"] = {"frames": rx["n_frames"], **seg.giwaxs_peaks(rx["q_invA"], rx["S_cc"])}
+        if has_glycol:
+            seg_summary["glycol_percolation"] = {
+                "frac_frames_percolating": means.get("gl_percolating"),
+                "frac_frames_percolating_3d": means.get("gl_percolating_3d"),
+                "mean_perco_dim": means.get("gl_perco_dim"),
+                "largest_o_cluster_frac_mean": means.get("gl_largest_o_cluster_frac"),
+                "frac_o_in_spanning_mean": means.get("gl_frac_o_in_spanning"),
+                "cutoff_A": gl_cutoff,
+            }
+        summary["segregation"] = seg_summary
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     log.info("summary: %s", {k: (round(v, 3) if isinstance(v, float) else v) for k, v in means.items()
                              if k.startswith(("S/core", "stack_ff_frac", "agg_largest", "e2e/"))})
@@ -206,6 +295,30 @@ def main(argv=None) -> int:
                 st = wandb.Table(data=[[r["lag_ps"], r["survival"]] for r in sv], columns=["lag_ps", "survival"])
                 run.log({"network/contact_survival": wandb.plot.line(st, "lag_ps", "survival",
                                                                      title=f"{args.id} contact survival C(tau)")})
+            if seg_summary is not None:
+                for k, v in seg_summary.get("glycol_percolation", {}).items():
+                    if isinstance(v, (int, float)):
+                        run.summary[f"segregation/glycol/{k}"] = v
+                sq = seg_summary.get("sq_core_side", {})
+                for k in ("q_star_invA", "d_star_A", "S_star", "is_peak"):
+                    if sq.get(k) is not None:
+                        run.summary[f"segregation/sq/{k}"] = sq[k]
+                if (out / "sq_core_side.csv").exists():
+                    import csv as _csv
+                    rows = list(_csv.DictReader(open(out / "sq_core_side.csv")))
+                    tab = wandb.Table(data=[[float(r["q_invA"]), float(r["S_cc"])] for r in rows if r["S_cc"] not in ("", "nan")],
+                                      columns=["q_invA", "S_cc"])
+                    run.log({"segregation/S_cc_q": wandb.plot.line(tab, "q_invA", "S_cc", title=f"{args.id} S_cc(q) core-vs-side")})
+                gi = seg_summary.get("giwaxs", {})
+                for k in ("lamellar_spacing_A", "pi_pi_spacing_A"):
+                    if gi.get(k) is not None:
+                        run.summary[f"segregation/giwaxs/{k}"] = gi[k]
+                if (out / "iq_xray.csv").exists():
+                    import csv as _csv
+                    rows = list(_csv.DictReader(open(out / "iq_xray.csv")))
+                    tab = wandb.Table(data=[[float(r["q_invA"]), float(r["I"])] for r in rows if r["I"] not in ("", "nan")],
+                                      columns=["q_invA", "I"])
+                    run.log({"segregation/I_xray_q": wandb.plot.line(tab, "q_invA", "I", title=f"{args.id} X-ray I(q) (~GIWAXS)")})
             run.finish()
         except Exception as exc:
             log.warning("W&B summary skipped: %s", exc)
