@@ -1,28 +1,27 @@
 # small-molecule-md
 
-A reproducible workflow for **bulk molecular dynamics of organic small molecules** — conjugated
-cores carrying different side chains — on an HPC cluster. It automates the whole
-pipeline from SMILES to analysed trajectories, with **convergence-controlled** equilibration and
-per-molecule provenance. The workflow is **molecule-agnostic**: you provide your SMILES in a CSV and
+A reproducible workflow for bulk MD simulations s of organic small molecules — conjugated
+cores carrying different side chains. It automates the whole
+pipeline from SMILES to analysed trajectories, with convergence-controlled equilibration and
+per-molecule provenance. The workflow is molecule-agnostic: you provide your SMILES in a CSV and
 everything else is driven by config files.
 
-Built and run on **KCL CREATE** (SLURM, L40S / A100 GPUs); the cluster-specific settings live in
-one `.yaml` config file, so it can be easily adapted for another SLURM cluster.
+Built and run on the **KCL CREATE** HPC cluster; cluster-specific settings are defined via
+a `.yaml` file, so it can be easily adapted for another SLURM cluster.
 
 ## What it does
 
 ```
  prepare ─▶ presto_fit ─▶ build ─▶ pack ─▶ anneal ──────────▶ production ──────▶ analysis
  (SMILES    (bespoke     (assign  (packmol (minimise, heat,     (cool to 300 K,   (aggregation,
-  preflight, torsions on  force    box at   NPT compress + NPT   NPT equilibrate,  RDF, stacking,
-  truncate   truncated    field,   low ρ)   melt, both with a    then production)   order param,
+  preflight, torsions on  force    box at   NPT compress + NPT   NPT equilibrate,  RDF, π-stacking,
+  truncate   truncated    field,   low ρ)   melt, both with a    then production)   order parameters,
   side       core via               )       convergence gate,                      Tg) 
   chains)    presto)                         saving decorrelated
                                              snapshots per replica)
 ```
 
-- **Bespoke torsions** are fitted once per unique truncated core (presto), then transferred, so
-  molecules sharing a core reuse one fit.
+- **Bespoke torsions** are fitted once per unique truncated core ([presto](https://github.com/cole-group/presto)), then transferred, so molecules sharing the same core reuse one fit.
 - **Equilibration is convergence-controlled**, not fixed-length: each adaptive segment runs a
   minimum time, then a density-drift test on a trailing window; if it fails the segment extends
   up to a cap. Slow molecules get more time; none is cut short. See *Convergence & checks*.
@@ -104,9 +103,7 @@ Thresholds and lengths are in `config/protocols/*.yaml`.
 **Density/energy are fast observables** and can report "converged" while the liquid's slow
 structural modes are still relaxing. For melts where that matters, `src/mdwf/decorr/` adds a
 **structural-decorrelation gate** (cumulative centre-of-mass displacement + orientational
-decorrelation) that keeps a melt running until configurations are genuinely decorrelated — so a
-slow molecule is not declared equilibrated early. It is a standalone, molecule-agnostic library
-you can use offline or wire into the runner. See **[docs/decorrelation-gate.md](docs/decorrelation-gate.md)**.
+decorrelation) that keeps a melt running until configurations are decorrelated. See **[docs/decorrelation-gate.md](docs/decorrelation-gate.md)**.
 
 ## Analysis and visualisation
 
@@ -178,8 +175,7 @@ tools you actually relied on. See [CITATION.cff](CITATION.cff) for machine-reada
   [doi:10.1016/j.bpj.2015.08.015](https://doi.org/10.1016/j.bpj.2015.08.015) · https://www.mdtraj.org.
 - **NetworkX** — aggregate-network analysis. Hagberg, A. A.; Schult, D. A.; Swart, P. J. "Exploring
   Network Structure, Dynamics, and Function using NetworkX." *Proc. 7th Python in Science Conf.
-  (SciPy 2008)*, 11–15 · https://networkx.org. The percolation construction is inspired by **kugupu**
-  (https://github.com/kugupu/kugupu).
+  (SciPy 2008)*, 11–15 · https://networkx.org. 
 
 **Glass transition, clustering, fitting**
 - **Tg (UMAP) method** — Turney, H. N.; Matta, M. "Detection of Polymer Glass Transition Temperature
