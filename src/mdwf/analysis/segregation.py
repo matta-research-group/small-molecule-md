@@ -21,7 +21,35 @@ from __future__ import annotations
 
 import numpy as np
 
-# _PeriodicUnionFind is imported lazily inside glycol_percolation so S_cc(q) has no networkx dependency.
+
+# Self-contained periodic union-find (mirrors mdwf.analysis.network._PeriodicUnionFind) so the glycol
+# percolation has no dependency on network.py / networkx: tracks each node's integer box-image offset from
+# its tree root and collects per-component wrapping vectors (image discrepancies of loop-closing edges).
+class _PeriodicUnionFind:
+    def __init__(self, n: int):
+        self.parent = list(range(n))
+        self.off = [np.zeros(3, dtype=np.int64) for _ in range(n)]
+        self.wrap: dict[int, list] = {}
+
+    def find(self, a: int):
+        acc = np.zeros(3, dtype=np.int64)
+        while self.parent[a] != a:
+            acc = acc + self.off[a]
+            a = self.parent[a]
+        return a, acc
+
+    def union(self, a: int, b: int, o: np.ndarray):
+        ra, oa = self.find(a)
+        rb, ob = self.find(b)
+        if ra == rb:
+            disc = (oa + o) - ob
+            if np.any(disc != 0):
+                self.wrap.setdefault(ra, []).append(disc.astype(np.int64))
+        else:
+            self.parent[rb] = ra
+            self.off[rb] = (oa + o) - ob
+            if rb in self.wrap:
+                self.wrap.setdefault(ra, []).extend(self.wrap.pop(rb))
 
 
 # ----------------------------------------------------------------------------- partial structure factor
@@ -175,7 +203,6 @@ def glycol_percolation(pos_oo: np.ndarray, box_L: float, cutoff: float = 5.5) ->
     if n < 2:
         return zero
     from MDAnalysis.lib.distances import self_capped_distance
-    from mdwf.analysis.network import _PeriodicUnionFind
     box = np.array([box_L, box_L, box_L, 90.0, 90.0, 90.0], dtype=np.float64)
     pairs, _ = self_capped_distance(pos_oo.astype(np.float32), max_cutoff=float(cutoff), box=box,
                                     return_distances=True)
