@@ -96,9 +96,9 @@ stride as `S_cc(q)`.
 
 ## 3. Glycol-oxygen percolation — the ion-channel proxy
 
-**Idea.** For OECTs the glycol phase must be **connected** for ions to move. This reuses the periodic
-union-find + wrapping-vector percolation from [`network.py`](decorrelation-gate.md) — but on the
-**ether-oxygen** atoms (`groups.oo_atoms`) instead of ring π-contacts. Two glycol oxygens within `cutoff_A`
+**Idea.** For OECTs the glycol phase must be **connected** for ions to move. This uses the shared periodic
+union-find + wrapping-vector percolation (`mdwf.analysis.percolation`, the same primitives as the aggregate
+network) — but on the **ether-oxygen** atoms (`groups.oo_atoms`) instead of ring π-contacts. Two glycol oxygens within the contact cutoff
 are joined (minimum image); each contact carries its integer box-image offset, and a contact that closes a
 loop into a *different* periodic image is a **wrapping vector**. The rank of a component's wrapping vectors
 is its percolation dimension:
@@ -112,8 +112,16 @@ These are written per frame to `series.csv`; their frame-means appear in `summar
 segregation.glycol_percolation` (`frac_frames_percolating`, …). Only computed for **glycol-bearing**
 molecules (molecules with ether oxygens); pure-alkyl molecules skip it.
 
-**Config** (`segregation.glycol.cutoff_A`, default `5.5 Å`). For a data-driven cutoff, set it to the `OO`
-RDF first-minimum, which the RDF analysis already reports in `rdf_summary.json`.
+**Contact cutoff (data-driven, with fallback).** By default (`segregation.glycol.cutoff_from_rdf: true`) the
+cutoff is the **ether-oxygen (`OO`) RDF first-minimum**, read from `rdf_summary.json`. Because that RDF is
+only finalised *after* the frame loop, the percolation reads the value written by a **prior** analysis run —
+so the intended workflow is: **run the analysis once to generate the RDF, then re-run** and the glycol
+percolation picks up the physically-motivated cutoff automatically. If no `rdf_summary.json` exists yet (the
+first ever run), or its `OO.first_min_A` is missing/invalid, it **falls back** to the fixed
+`segregation.glycol.cutoff_A` (default `5.5 Å`) — so the code never breaks. The cutoff actually used and its
+source are recorded in `summary.json → segregation.glycol_percolation` (`cutoff_A`, `cutoff_source`). (A
+generous fixed cutoff tends to saturate — every glycol melt fully percolates — which is why the RDF-derived
+value is preferred once available.)
 
 ---
 
@@ -128,7 +136,7 @@ Written to the analysis output directory (`mols/<ID>/analysis_r<rep>/`):
   - `sq_core_side`: `q_star_invA`, `d_star_A`, `baseline`, `prominence_ratio`, `is_peak`
   - `giwaxs`: `lamellar` / `pi_pi` peaks (q in Å⁻¹ & nm⁻¹, d in Å & nm), `lamellar_spacing_A`,
     `pi_pi_spacing_A`, `note`
-  - `glycol_percolation`: frame-mean percolation stats + `cutoff_A`
+  - `glycol_percolation`: frame-mean percolation stats + `cutoff_A` + `cutoff_source`
 
 W&B (when enabled) logs the `S_cc(q)` and `I(q)` curves and the key scalars under `segregation/…`.
 

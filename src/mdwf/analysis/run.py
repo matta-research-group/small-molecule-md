@@ -19,7 +19,10 @@ Side-chain segregation (mdwf.analysis.segregation; enabled unless the analysis y
 segregation.enabled: false): the core-vs-side concentration structure factor S_cc(q) -> sq_core_side.csv
 plus a "segregation" block in summary.json (lamellar peak q*, spacing d* = 2pi/q*), and, for
 glycol-bearing molecules, per-frame glycol-oxygen percolation gl_* columns in series.csv (an
-ion-transport-channel connectivity proxy for OECTs). An electron-weighted powder I(q) comparable to a
+ion-transport-channel connectivity proxy for OECTs). The glycol-O contact cutoff defaults to the
+ether-oxygen (OO) RDF first-minimum taken from a PRIOR run's rdf_summary.json (so run the analysis once to
+generate the RDF, then re-run); if no RDF is available yet it falls back to segregation.glycol.cutoff_A.
+An electron-weighted powder I(q) comparable to a
 GIWAXS line cut is written to iq_xray.csv, with the lamellar (100) and pi-pi (010) peak positions and
 d-spacings (in the SCE lamellar_spacing / pi_pi_spacing conventions) under summary.json "segregation".giwaxs.
 """
@@ -95,7 +98,7 @@ def main(argv=None) -> int:
     except ImportError as exc:
         net = None
         log.warning("network analysis disabled (%s): install networkx to enable it", exc)
-    try:                                        # segregation reuses network's periodic union-find
+    try:                                        # segregation + network share mdwf.analysis.percolation
         from mdwf.analysis import segregation as seg
     except ImportError as exc:
         seg = None
@@ -112,11 +115,9 @@ def main(argv=None) -> int:
     fa = FrameAnalyzer(groups, n_mol, cfg.get("thresholds"))
     ncfg = cfg.get("network", {}) or {}
     do_net = ncfg.get("enabled", True) and net is not None
-    bet = ncfg.get("betweenness", True)
-    jac_max_lag = ncfg.get("jaccard_max_lag_frames", 400)
-    surv_max_lag = ncfg.get("survival_max_lag_frames", 400)
-    tracker = net.LargestClusterTracker(n_mol) if do_net else None
-    lifetimes = net.ContactLifetimes() if do_net else None
+    network = net.NetworkAnalyzer(n_mol, betweenness=ncfg.get("betweenness", True),
+                                  jaccard_max_lag=ncfg.get("jaccard_max_lag_frames", 400),
+                                  survival_max_lag=ncfg.get("survival_max_lag_frames", 400)) if do_net else None
     log.info("%s r%d: %d molecules, %d rings in %d groups, chains %s, backend %s, network %s", args.id,
              args.replica, n_mol, fa.n_rings, len(groups.group_labels), groups.chain_kinds, fa.backend,
              "on" if do_net else "off")
@@ -130,35 +131,35 @@ def main(argv=None) -> int:
         log.error("topology atoms %d != %d x %d", u.atoms.n_atoms, n_mol, groups.n_atoms)
         return 1
 
-    # side-chain segregation metrics (offline): S_cc(q) core-vs-side contrast + glycol-O percolation.
+    # side-chain segregation (offline): S_cc(q), X-ray I(q)/GIWAXS, glycol-O percolation (one analyser).
     scfg = cfg.get("segregation", {}) or {}
     do_seg = scfg.get("enabled", True) and seg is not None
-    na = groups.n_atoms
-    core_local = sorted(groups.core_atoms)
-    side_local = sorted(set(range(na)) - set(groups.core_atoms))
-    oo_local = sorted(getattr(groups, "oo_atoms", []) or [])
-    molbase = (np.arange(n_mol) * na)[:, None]
-    def tile(local):
-        return (molbase + np.asarray(local, dtype=np.int64)[None, :]).ravel() if len(local) else np.array([], dtype=np.int64)
-    core_g, side_g, oo_g = tile(core_local), tile(side_local), tile(oo_local)
-    heavy = np.asarray(u.atoms.masses) > 1.1
-    core_hg = core_g[heavy[core_g]] if len(core_g) else core_g
-    side_hg = side_g[heavy[side_g]] if len(side_g) else side_g
-    sq_cfg = scfg.get("sq", {}) or {}
-    sq_acc = seg.SqAccumulator(q_max=float(sq_cfg.get("q_max", 1.0)), dq=float(sq_cfg.get("dq", 0.03))) if do_seg else None
-    sq_every = int(sq_cfg.get("every_frames", 5))
-    sq_max_frames = int(sq_cfg.get("max_frames", 30))
-    xcfg = scfg.get("xray", {}) or {}
-    do_xray = do_seg and xcfg.get("enabled", True)
-    xray_acc = seg.SqAccumulator(q_max=float(xcfg.get("q_max", 2.2)), dq=float(xcfg.get("dq", 0.02))) if do_xray else None
-    all_heavy_g = np.where(heavy)[0]
-    Z_heavy = atom_Z(u)[all_heavy_g] if do_xray else None
-    gl_cutoff = float((scfg.get("glycol", {}) or {}).get("cutoff_A", 5.5))
-    has_glycol = do_seg and len(oo_local) > 0
+    segment_an = None
     if do_seg:
-        log.info("segregation on: S(q) core(%d)-vs-side(%d) heavy atoms/mol, glycol-O percolation %s (%d ether-O/mol)",
-                 len(core_hg) // max(n_mol, 1), len(side_hg) // max(n_mol, 1),
-                 "on" if has_glycol else "off (no ether O)", len(oo_local))
+        # Glycol-O contact cutoff: prefer the ether-oxygen (OO) RDF first-minimum from a PRIOR run's
+        # rdf_summary.json (the OO RDF is computed in this run too, but only after the frame loop, so the
+        # percolation must read the previous run's value). Assumes the analysis has already been run once to
+        # generate the RDF; the first ever run, or any missing/invalid value, falls back to cutoff_A.
+        gl_cfg = scfg.get("glycol", {}) or {}
+        gl_cutoff = float(gl_cfg.get("cutoff_A", 5.5))
+        gl_cutoff_src = "config cutoff_A (no prior RDF)"
+        if gl_cfg.get("cutoff_from_rdf", True) and (out / "rdf_summary.json").exists():
+            try:
+                fm = (json.loads((out / "rdf_summary.json").read_text()).get("OO") or {}).get("first_min_A")
+                if isinstance(fm, (int, float)) and fm > 0:
+                    gl_cutoff, gl_cutoff_src = float(fm), "OO RDF first-minimum (prior rdf_summary.json)"
+            except Exception:
+                pass
+        sq_cfg = scfg.get("sq", {}) or {}
+        segment_an = seg.SegregationAnalyzer(
+            groups, n_mol, np.asarray(u.atoms.masses) > 1.1, atom_Z(u),
+            sq_cfg=sq_cfg, xray_cfg=scfg.get("xray"),
+            gl_cutoff=gl_cutoff, gl_cutoff_src=gl_cutoff_src,
+            sq_every=int(sq_cfg.get("every_frames", 5)), sq_max_frames=int(sq_cfg.get("max_frames", 30)))
+        log.info("segregation on: S(q) core(%d)-vs-side(%d) heavy atoms/mol, glycol-O percolation %s%s",
+                 segment_an.n_core_per_mol, segment_an.n_side_per_mol,
+                 "on" if segment_an.has_glycol else "off (no ether O)",
+                 f", cutoff {gl_cutoff:.2f} A [{gl_cutoff_src}]" if segment_an.has_glycol else "")
 
     last_t, next_t, t0, used = -1e30, None, time.time(), 0
     for ts in u.trajectory:
@@ -171,21 +172,12 @@ def main(argv=None) -> int:
         if t + 1e-6 < next_t:
             continue
         next_t = t + args.stride_ps
-        row = fa.update(u.atoms.positions, float(ts.dimensions[0]), accumulate=True)
-        if do_net:
-            nrow, largest = net.analyze_frame(fa.last_contacts, betweenness=bet)
-            G, _ = net.build_graph(fa.last_contacts)
-            tracker.add(largest, t)
-            lifetimes.update(set(G.edges()), t)
-            row = {**row, **{f"net_{k}": v for k, v in nrow.items()}}
-        if do_seg:
-            if has_glycol:
-                row.update(seg.glycol_percolation(u.atoms.positions[oo_g], float(ts.dimensions[0]), gl_cutoff))
-            if sq_acc is not None and sq_acc.n_frames < sq_max_frames and used % sq_every == 0:
-                L_now = float(ts.dimensions[0])
-                sq_acc.add(u.atoms.positions[core_hg], u.atoms.positions[side_hg], L_now)
-                if xray_acc is not None:
-                    xray_acc.add_weighted(u.atoms.positions[all_heavy_g], Z_heavy, L_now)
+        pos, L = u.atoms.positions, float(ts.dimensions[0])
+        row = fa.update(pos, L, accumulate=True)
+        if network is not None:
+            row.update(network.update(fa.last_contacts, t))
+        if segment_an is not None:
+            row.update(segment_an.update(pos, L))
         fa.series.append({"time_ps": t, **row})
         used += 1
     log.info("analysed %d frames in %.0f s", used, time.time() - t0)
@@ -208,18 +200,6 @@ def main(argv=None) -> int:
     dT = density_vs_T(prod / "log.csv") if (prod / "log.csv").exists() else []
     write_csv(out / "density_T.csv", dT)
 
-    # networkx aggregate-network analysis (per-frame net_* columns are already in series.csv): the
-    # cross-frame similarity of the largest aggregate and the kugupu-style contact lifetimes.
-    net_summary = None
-    if do_net:
-        write_csv(out / "net_jaccard_lag.csv", tracker.jaccard_vs_lag(max_lag=jac_max_lag))
-        write_csv(out / "net_consecutive.csv", tracker.consecutive())
-        occ = tracker.occupancy()
-        write_csv(out / "net_occupancy.csv", [{"molecule": i, "occupancy": float(occ[i])} for i in range(n_mol)])
-        write_csv(out / "net_contact_lifetimes.csv", lifetimes.run_rows())
-        write_csv(out / "net_contact_survival.csv", lifetimes.survival(max_lag=surv_max_lag))
-        net_summary = {"similarity": tracker.summary(), "contact_lifetimes": lifetimes.summary()}
-
     keys = [k for k in fa.series[0] if k != "time_ps"]
     means = {k: float(np.nanmean([s[k] for s in fa.series])) for k in keys}
     summary = {"id": args.id, "replica": args.replica, "frames": used, "stride_ps": args.stride_ps,
@@ -229,8 +209,13 @@ def main(argv=None) -> int:
     lrows = [r for r in csv.DictReader(open(prod / "log.csv")) if r["segment"] == args.segment] if (prod / "log.csv").exists() else []
     if lrows:
         summary["density_300K_production_mean"] = float(np.mean([float(r["density_g_cm3"]) for r in lrows]))
-    if net_summary is not None:
-        # percolation / node means come from the net_* columns already in `means`; add the cross-frame bits
+
+    # aggregate-network analysis: write the cross-frame tables and add the network summary block (per-frame
+    # net_* means come from `means`; the similarity / contact-lifetime stats from the analyser).
+    net_res = network.result() if network is not None else None
+    if net_res is not None:
+        for name, rows in net_res["tables"].items():
+            write_csv(out / name, rows)
         summary["network"] = {
             "percolation": {
                 "frac_frames_percolating": means.get("net_percolating"),
@@ -241,33 +226,16 @@ def main(argv=None) -> int:
                 "frac_frames_spans_z": means.get("net_spans_z"),
             },
             "largest_cluster_mean": means.get("net_largest_cluster"),
-            "similarity": net_summary["similarity"],
-            "contact_lifetimes": net_summary["contact_lifetimes"],
+            **net_res["summary"],
         }
-    # side-chain segregation summary: S_cc(q) lamellar peak + glycol-O percolation means
-    seg_summary = None
-    if do_seg:
-        seg_summary = {}
-        if sq_acc is not None and sq_acc.n_frames:
-            r = sq_acc.result()
-            write_csv(out / "sq_core_side.csv",
-                      [{"q_invA": float(q), "S_cc": float(s)} for q, s in zip(r["q_invA"], r["S_cc"])])
-            seg_summary["sq_core_side"] = {"frames": r["n_frames"], **seg.segregation_peak(r["q_invA"], r["S_cc"])}
-        if xray_acc is not None and xray_acc.n_frames:
-            rx = xray_acc.result()                          # electron-weighted powder I(q) ~ GIWAXS line cut
-            write_csv(out / "iq_xray.csv",
-                      [{"q_invA": float(q), "I": float(s)} for q, s in zip(rx["q_invA"], rx["S_cc"])])
-            seg_summary["giwaxs"] = {"frames": rx["n_frames"], **seg.giwaxs_peaks(rx["q_invA"], rx["S_cc"])}
-        if has_glycol:
-            seg_summary["glycol_percolation"] = {
-                "frac_frames_percolating": means.get("gl_percolating"),
-                "frac_frames_percolating_3d": means.get("gl_percolating_3d"),
-                "mean_perco_dim": means.get("gl_perco_dim"),
-                "largest_o_cluster_frac_mean": means.get("gl_largest_o_cluster_frac"),
-                "frac_o_in_spanning_mean": means.get("gl_frac_o_in_spanning"),
-                "cutoff_A": gl_cutoff,
-            }
-        summary["segregation"] = seg_summary
+
+    # side-chain segregation: write the S_cc(q) / X-ray I(q) tables and add the segregation summary block
+    seg_res = segment_an.result() if segment_an is not None else None
+    if seg_res is not None:
+        for name, rows in seg_res["tables"].items():
+            write_csv(out / name, rows)
+        if seg_res["summary"]:
+            summary["segregation"] = seg_res["summary"]
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     log.info("summary: %s", {k: (round(v, 3) if isinstance(v, float) else v) for k, v in means.items()
                              if k.startswith(("S/core", "stack_ff_frac", "agg_largest", "e2e/"))})
@@ -284,18 +252,19 @@ def main(argv=None) -> int:
             for name, d in res["rdf"].items():
                 tab = wandb.Table(data=[[r, g] for r, g in zip(d["r_A"], d["g"])], columns=["r_A", "g"])
                 run.log({f"rdf/{name}": wandb.plot.line(tab, "r_A", "g", title=f"{args.id} g(r) {name}")})
-            if net_summary is not None:
-                run.summary.update({f"network/{k}": v for k, v in net_summary["similarity"].items()})
-                run.summary.update({f"network/lifetime/{k}": v for k, v in net_summary["contact_lifetimes"].items()})
-                jl = tracker.jaccard_vs_lag(max_lag=jac_max_lag)
+            if net_res is not None:
+                run.summary.update({f"network/{k}": v for k, v in net_res["summary"]["similarity"].items()})
+                run.summary.update({f"network/lifetime/{k}": v for k, v in net_res["summary"]["contact_lifetimes"].items()})
+                jl = net_res["tables"]["net_jaccard_lag.csv"]
                 jt = wandb.Table(data=[[r["lag_ps"], r["jaccard_mean"]] for r in jl], columns=["lag_ps", "jaccard"])
                 run.log({"network/jaccard_vs_lag": wandb.plot.line(jt, "lag_ps", "jaccard",
                                                                    title=f"{args.id} largest-cluster Jaccard vs lag")})
-                sv = lifetimes.survival(max_lag=surv_max_lag)
+                sv = net_res["tables"]["net_contact_survival.csv"]
                 st = wandb.Table(data=[[r["lag_ps"], r["survival"]] for r in sv], columns=["lag_ps", "survival"])
                 run.log({"network/contact_survival": wandb.plot.line(st, "lag_ps", "survival",
                                                                      title=f"{args.id} contact survival C(tau)")})
-            if seg_summary is not None:
+            seg_summary = seg_res["summary"] if seg_res is not None else None
+            if seg_summary:
                 for k, v in seg_summary.get("glycol_percolation", {}).items():
                     if isinstance(v, (int, float)):
                         run.summary[f"segregation/glycol/{k}"] = v

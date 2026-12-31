@@ -28,39 +28,7 @@ from __future__ import annotations
 import numpy as np
 import networkx as nx
 
-
-# --------------------------------------------------------------------------- periodic union-find
-class _PeriodicUnionFind:
-    """Union-find over n nodes that tracks each node's integer box-image offset from its tree root and
-    collects, per component, the wrapping vectors (nonzero integer image discrepancies of loop-closing
-    edges). off[x] is defined as image(x) - image(parent(x)); find() sums offsets up to the root.
-    """
-
-    def __init__(self, n: int):
-        self.parent = list(range(n))
-        self.off = [np.zeros(3, dtype=np.int64) for _ in range(n)]
-        self.wrap: dict[int, list[np.ndarray]] = {}
-
-    def find(self, a: int):
-        acc = np.zeros(3, dtype=np.int64)
-        while self.parent[a] != a:
-            acc = acc + self.off[a]
-            a = self.parent[a]
-        return a, acc
-
-    def union(self, a: int, b: int, o: np.ndarray):
-        """Join a and b with constraint image(b) = image(a) + o (o = integer image offset of b rel. a)."""
-        ra, oa = self.find(a)
-        rb, ob = self.find(b)
-        if ra == rb:
-            disc = (oa + o) - ob          # should be 0 if no new independent loop; else a wrapping vector
-            if np.any(disc != 0):
-                self.wrap.setdefault(ra, []).append(disc.astype(np.int64))
-        else:
-            self.parent[rb] = ra
-            self.off[rb] = (oa + o) - ob
-            if rb in self.wrap:
-                self.wrap.setdefault(ra, []).extend(self.wrap.pop(rb))
+from .percolation import PeriodicUnionFind, analyse_components
 
 
 # --------------------------------------------------------------------------- one frame
@@ -104,42 +72,18 @@ def percolation(info: dict) -> dict:
     component on that Cartesian axis.
     """
     n_mol = info["n_mol"]
-    uf = _PeriodicUnionFind(n_mol)
+    uf = PeriodicUnionFind(n_mol)
     for lo, hi, o in info["contact_list"]:
         uf.union(lo, hi, o)
-
-    # component roots and sizes
-    roots = [uf.find(i)[0] for i in range(n_mol)]
-    comp_nodes: dict[int, list[int]] = {}
-    for i, r in enumerate(roots):
-        comp_nodes.setdefault(r, []).append(i)
-
-    comp_dim: dict[int, int] = {}
-    comp_wrap: dict[int, np.ndarray] = {}
-    for r in comp_nodes:
-        w = uf.wrap.get(r, [])
-        if w:
-            W = np.vstack(w)
-            comp_dim[r] = int(np.linalg.matrix_rank(W.astype(float)))
-            comp_wrap[r] = W
-        else:
-            comp_dim[r] = 0
-            comp_wrap[r] = np.zeros((0, 3), dtype=np.int64)
-
-    perco_dim = max(comp_dim.values()) if comp_dim else 0
-    largest_root = max(comp_nodes, key=lambda r: len(comp_nodes[r]))
-    Wl = comp_wrap[largest_root]
-    spans = (np.abs(Wl).sum(axis=0) > 0) if len(Wl) else np.zeros(3, bool)
-    # the dimension that actually percolates: largest component that spans in >=1D, else 0
-    perc_comps = [r for r, d in comp_dim.items() if d >= 1]
-    size_of_percolating = max((len(comp_nodes[r]) for r in perc_comps), default=0)
+    c = analyse_components(uf, n_mol)
+    spans = c["spans"]
     return {
-        "perco_dim": int(perco_dim),
-        "perco_largest_dim": int(comp_dim[largest_root]),
+        "perco_dim": c["perco_dim"],
+        "perco_largest_dim": c["largest_dim"],
         "spans_x": bool(spans[0]), "spans_y": bool(spans[1]), "spans_z": bool(spans[2]),
-        "percolating": bool(perco_dim >= 1),
-        "percolating_3d": bool(perco_dim >= 3),
-        "size_of_percolating_cluster": int(size_of_percolating),
+        "percolating": bool(c["perco_dim"] >= 1),
+        "percolating_3d": bool(c["perco_dim"] >= 3),
+        "size_of_percolating_cluster": c["n_in_spanning"],
     }
 
 
@@ -371,3 +315,43 @@ class ContactLifetimes:
             "max_lifetime_frames": int(nf.max()),
             "mean_continuous_lifetime_ps": mean_cont_ps,
         }
+
+
+# --------------------------------------------------------------------------- analyzer (coherent interface)
+class NetworkAnalyzer:
+    """Aggregate-network analysis as a single object with the same update()/result() shape as the other
+    analysers. Per frame it records the graph metrics + 3D percolation and feeds the cross-frame trackers;
+    result() returns the summary block and the cross-frame tables for the caller to write.
+
+        na = NetworkAnalyzer(n_mol)
+        for frame: row.update(na.update(frame_analyzer.last_contacts, time_ps))   # adds net_* columns
+        res = na.result()   # {"summary": {...}, "tables": {"net_jaccard_lag.csv": [...], ...}}
+    """
+
+    def __init__(self, n_mol: int, betweenness: bool = True,
+                 jaccard_max_lag: int = 400, survival_max_lag: int = 400):
+        self.n_mol = n_mol
+        self.betweenness = betweenness
+        self.jaccard_max_lag = jaccard_max_lag
+        self.survival_max_lag = survival_max_lag
+        self.tracker = LargestClusterTracker(n_mol)
+        self.lifetimes = ContactLifetimes()
+
+    def update(self, contacts: dict, time_ps: float) -> dict:
+        nrow, largest = analyze_frame(contacts, betweenness=self.betweenness)
+        g, _ = build_graph(contacts)
+        self.tracker.add(largest, time_ps)
+        self.lifetimes.update(set(g.edges()), time_ps)
+        return {f"net_{k}": v for k, v in nrow.items()}
+
+    def result(self) -> dict:
+        occ = self.tracker.occupancy()
+        tables = {
+            "net_jaccard_lag.csv": self.tracker.jaccard_vs_lag(max_lag=self.jaccard_max_lag),
+            "net_consecutive.csv": self.tracker.consecutive(),
+            "net_occupancy.csv": [{"molecule": i, "occupancy": float(occ[i])} for i in range(self.n_mol)],
+            "net_contact_lifetimes.csv": self.lifetimes.run_rows(),
+            "net_contact_survival.csv": self.lifetimes.survival(max_lag=self.survival_max_lag),
+        }
+        summary = {"similarity": self.tracker.summary(), "contact_lifetimes": self.lifetimes.summary()}
+        return {"summary": summary, "tables": tables}

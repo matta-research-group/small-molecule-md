@@ -1,6 +1,6 @@
 # small-molecule-md
 
-A reproducible workflow for bulk MD simulations s of organic small molecules — conjugated
+A reproducible workflow for bulk MD simulations of organic small molecules — conjugated
 cores carrying different side chains. It automates the whole
 pipeline from SMILES to analysed trajectories, with convergence-controlled equilibration and
 per-molecule provenance. The workflow is molecule-agnostic: you provide your SMILES in a CSV and
@@ -43,8 +43,9 @@ config/            all settings (edit these, not the code)
   molecules/         your input CSVs; template.csv shows the format
 scripts/           submit_pipeline.py (the entry point), protocol_check.py, sync_results.sh, export_viz.py, ...
 slurm/             one *.sbatch per stage + common.sh (shared bash); runs from source via PYTHONPATH
-src/mdwf/          the pipeline package (prepare, build, pack, presto_job, restraints, md/runner, analysis/*)
-src/mdwf/decorr/    standalone structural-decorrelation convergence gate (see docs/decorrelation-gate.md)
+src/mdwf/          the pipeline package (prepare, build, pack, presto_job, restraints, md/runner)
+src/mdwf/analysis/ one analysis package: frame, groups, percolation (shared), network, segregation,
+                   decorrelation (the convergence gate), tg_umap, run (the offline driver)
 notebooks/         box_viewer.py — interactive 3D viewer for exported boxes (marimo + MolecularNodes)
 tests/             unit tests (decorrelation gate; segregation / scattering metrics)
 envs/              openmm_prod.yml (conda/mamba spec) + install_envs.sh
@@ -101,7 +102,7 @@ Thresholds and lengths are in `config/protocols/*.yaml`.
   far the production temperature sits below the molecule's own Tg.
 
 **Density/energy are fast observables** and can report "converged" while the liquid's slow
-structural modes are still relaxing. For melts where that matters, `src/mdwf/decorr/` adds a
+structural modes are still relaxing. For melts where that matters, `mdwf.analysis.decorrelation` adds a
 **structural-decorrelation gate** (cumulative centre-of-mass displacement + orientational
 decorrelation) that keeps a melt running until configurations are decorrelated. See **[docs/decorrelation-gate.md](docs/decorrelation-gate.md)**.
 
@@ -112,7 +113,7 @@ sizes), π-stacking (face-to-face / T-shaped), nematic order parameters, RDFs, s
 end-to-end distributions, and a per-molecule glass transition (UMAP method) with a density
 cross-check. Ring detection is automatic; thresholds and selections are in `config/analysis.yaml`.
 
-**Aggregate-network analysis** (`mdwf.analysis.network`, also run standalone via
+**Aggregate-network analysis** (`mdwf.analysis.network.NetworkAnalyzer`, also runnable via
 `scripts/analyze_network.py`) builds a per-frame graph from the face-to-face π-stacking contacts:
 largest-aggregate tracking, node statistics (degree, clustering, assortativity, betweenness,
 articulation points), cross-frame Jaccard similarity of the largest cluster, and **3D percolation**

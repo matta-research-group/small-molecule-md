@@ -1,8 +1,8 @@
 """Synthetic sanity tests (NumPy only, no MD engine or trajectory files)."""
 import numpy as np
 
-from mdwf.decorr import ConvergenceGate, GateConfig, Status, analyse_series
-from mdwf.decorr import metrics
+from mdwf.analysis.decorrelation import ConvergenceGate, GateConfig, Status, analyse_series
+from mdwf.analysis.decorrelation import metrics
 
 
 def _rod(n_mol, length, axis, rng, jitter=0.02):

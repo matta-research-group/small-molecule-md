@@ -24,8 +24,5 @@ test = ["pytest>=7"]
 Repository = "https://github.com/matta-research-group/small-molecule-md"
 Issues = "https://github.com/matta-research-group/small-molecule-md/issues"
 
-[project.scripts]
-decorrgate = "mdwf.decorr.cli:main"
-
 [tool.setuptools.packages.find]
 where = ["src"]

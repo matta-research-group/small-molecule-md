@@ -8,10 +8,13 @@ Two readouts that complement the partial RDFs (which give only the local, radial
     GIWAXS lamellar spacing that the SCE dataset records. A flat/monotone S_cc(q) at low q means no
     mesoscale segregation.
 
-  * ``glycol_percolation`` -- does the ether-oxygen (glycol) network span the periodic box? Reuses the
-    periodic union-find + wrapping-vector rank from :mod:`mdwf.analysis.network`, applied to O-O contacts
+  * ``glycol_percolation`` -- does the ether-oxygen (glycol) network span the periodic box? Uses the shared
+    periodic union-find + wrapping-vector rank from :mod:`mdwf.analysis.percolation`, applied to O-O contacts
     between glycol oxygens. A spanning (percolating) oxygen network is a connectivity proxy for an
     ion-transport channel, the OECT-relevant half of side-chain design.
+
+``SegregationAnalyzer`` bundles all three into one object with the update()/result() interface shared by the
+other analysers (frame, network), so ``run.py`` orchestrates them uniformly.
 
 Positions are in Angstrom; boxes are cubic (one length L). Weighting of S_cc(q) follows Bhatia-Thornton:
 core atoms carry weight +x_side, side atoms -x_core, so the forward-scattering (q=0) term cancels and the
@@ -21,35 +24,7 @@ from __future__ import annotations
 
 import numpy as np
 
-
-# Self-contained periodic union-find (mirrors mdwf.analysis.network._PeriodicUnionFind) so the glycol
-# percolation has no dependency on network.py / networkx: tracks each node's integer box-image offset from
-# its tree root and collects per-component wrapping vectors (image discrepancies of loop-closing edges).
-class _PeriodicUnionFind:
-    def __init__(self, n: int):
-        self.parent = list(range(n))
-        self.off = [np.zeros(3, dtype=np.int64) for _ in range(n)]
-        self.wrap: dict[int, list] = {}
-
-    def find(self, a: int):
-        acc = np.zeros(3, dtype=np.int64)
-        while self.parent[a] != a:
-            acc = acc + self.off[a]
-            a = self.parent[a]
-        return a, acc
-
-    def union(self, a: int, b: int, o: np.ndarray):
-        ra, oa = self.find(a)
-        rb, ob = self.find(b)
-        if ra == rb:
-            disc = (oa + o) - ob
-            if np.any(disc != 0):
-                self.wrap.setdefault(ra, []).append(disc.astype(np.int64))
-        else:
-            self.parent[rb] = ra
-            self.off[rb] = (oa + o) - ob
-            if rb in self.wrap:
-                self.wrap.setdefault(ra, []).extend(self.wrap.pop(rb))
+from .percolation import PeriodicUnionFind, analyse_components
 
 
 # ----------------------------------------------------------------------------- partial structure factor
@@ -206,36 +181,104 @@ def glycol_percolation(pos_oo: np.ndarray, box_L: float, cutoff: float = 5.5) ->
     box = np.array([box_L, box_L, box_L, 90.0, 90.0, 90.0], dtype=np.float64)
     pairs, _ = self_capped_distance(pos_oo.astype(np.float32), max_cutoff=float(cutoff), box=box,
                                     return_distances=True)
-    uf = _PeriodicUnionFind(n)
+    uf = PeriodicUnionFind(n)
     for i, j in pairs:
         i, j = int(i), int(j)
         o = np.round((pos_oo[j] - pos_oo[i]) / box_L).astype(np.int64)
         uf.union(i, j, o)
-    roots = [uf.find(k)[0] for k in range(n)]
-    comp: dict[int, list[int]] = {}
-    for k, r in enumerate(roots):
-        comp.setdefault(r, []).append(k)
-    comp_dim, comp_wrap = {}, {}
-    for r, nodes in comp.items():
-        w = uf.wrap.get(r, [])
-        if w:
-            W = np.vstack(w)
-            comp_dim[r] = int(np.linalg.matrix_rank(W.astype(float)))
-            comp_wrap[r] = W
-        else:
-            comp_dim[r] = 0
-            comp_wrap[r] = np.zeros((0, 3), dtype=np.int64)
-    perco_dim = max(comp_dim.values()) if comp_dim else 0
-    largest_root = max(comp, key=lambda r: len(comp[r]))
-    Wl = comp_wrap[largest_root]
-    spans = (np.abs(Wl).sum(axis=0) > 0) if len(Wl) else np.zeros(3, bool)
-    perc_comps = [r for r, d in comp_dim.items() if d >= 1]
-    n_in_spanning = max((len(comp[r]) for r in perc_comps), default=0)
+    c = analyse_components(uf, n)
+    spans = c["spans"]
     return {
-        "gl_perco_dim": int(perco_dim),
-        "gl_percolating": 1.0 if perco_dim >= 1 else 0.0,
-        "gl_percolating_3d": 1.0 if perco_dim >= 3 else 0.0,
+        "gl_perco_dim": c["perco_dim"],
+        "gl_percolating": 1.0 if c["perco_dim"] >= 1 else 0.0,
+        "gl_percolating_3d": 1.0 if c["perco_dim"] >= 3 else 0.0,
         "gl_spans_x": float(spans[0]), "gl_spans_y": float(spans[1]), "gl_spans_z": float(spans[2]),
-        "gl_largest_o_cluster_frac": len(comp[largest_root]) / n,
-        "gl_frac_o_in_spanning": n_in_spanning / n,
+        "gl_largest_o_cluster_frac": c["largest_size"] / n,
+        "gl_frac_o_in_spanning": c["n_in_spanning"] / n,
     }
+
+
+# ----------------------------------------------------------------------------- analyzer (coherent interface)
+class SegregationAnalyzer:
+    """S_cc(q), X-ray powder I(q) (GIWAXS) and glycol-O percolation as one analyser with the update()/
+    result() shape shared by the frame and network analysers.
+
+        sa = SegregationAnalyzer(groups, n_mol, heavy_mask, atom_Z, sq_cfg=..., xray_cfg=...,
+                                 gl_cutoff=..., gl_cutoff_src=..., sq_every=5, sq_max_frames=30)
+        for frame: row.update(sa.update(positions, box_L))          # adds gl_* columns (glycol molecules)
+        res = sa.result()   # {"summary": {sq_core_side, giwaxs, glycol_percolation}, "tables": {name: rows}}
+
+    run.py builds the heavy-atom mask and per-atom electron counts from the Universe and chooses the glycol
+    cutoff (the OO RDF first-minimum from a prior run's rdf_summary.json when present, else the configured
+    fallback) and passes them in, so this class stays Universe- and IO-agnostic.
+    """
+
+    def __init__(self, groups, n_mol, heavy_mask, atom_Z, *, sq_cfg=None, xray_cfg=None,
+                 gl_cutoff=5.5, gl_cutoff_src="config cutoff_A", sq_every=5, sq_max_frames=30):
+        na = groups.n_atoms
+        core_local = sorted(groups.core_atoms)
+        side_local = sorted(set(range(na)) - set(groups.core_atoms))
+        oo_local = sorted(getattr(groups, "oo_atoms", []) or [])
+        base = (np.arange(n_mol) * na)[:, None]
+
+        def tile(loc):
+            return (base + np.asarray(loc, dtype=np.int64)[None, :]).ravel() if len(loc) else np.array([], dtype=np.int64)
+
+        heavy = np.asarray(heavy_mask)
+        core_g, side_g = tile(core_local), tile(side_local)
+        self.core_hg = core_g[heavy[core_g]] if len(core_g) else core_g
+        self.side_hg = side_g[heavy[side_g]] if len(side_g) else side_g
+        self.oo_g = tile(oo_local)
+        self.all_heavy_g = np.where(heavy)[0]
+        self.Z_heavy = np.asarray(atom_Z)[self.all_heavy_g] if atom_Z is not None else None
+        self.has_glycol = len(oo_local) > 0
+        self.gl_cutoff = float(gl_cutoff)
+        self.gl_cutoff_src = gl_cutoff_src
+        self.n_core_per_mol = len(core_local)
+        self.n_side_per_mol = len(side_local)
+        self.n_oo_per_mol = len(oo_local)
+        sq_cfg, xray_cfg = sq_cfg or {}, xray_cfg or {}
+        self.sq = SqAccumulator(q_max=float(sq_cfg.get("q_max", 1.0)), dq=float(sq_cfg.get("dq", 0.03)))
+        do_xray = xray_cfg.get("enabled", True) and self.Z_heavy is not None
+        self.xray = SqAccumulator(q_max=float(xray_cfg.get("q_max", 2.2)), dq=float(xray_cfg.get("dq", 0.02))) if do_xray else None
+        self.sq_every = int(sq_every)
+        self.sq_max_frames = int(sq_max_frames)
+        self._gl_rows: list[dict] = []
+        self._i = 0
+
+    def update(self, positions: np.ndarray, box_L: float) -> dict:
+        row: dict = {}
+        if self.has_glycol:
+            row = glycol_percolation(positions[self.oo_g], float(box_L), self.gl_cutoff)
+            self._gl_rows.append(row)
+        if self.sq.n_frames < self.sq_max_frames and self._i % self.sq_every == 0:
+            self.sq.add(positions[self.core_hg], positions[self.side_hg], float(box_L))
+            if self.xray is not None:
+                self.xray.add_weighted(positions[self.all_heavy_g], self.Z_heavy, float(box_L))
+        self._i += 1
+        return row
+
+    def result(self) -> dict:
+        summary, tables = {}, {}
+        if self.sq.n_frames:
+            r = self.sq.result()
+            tables["sq_core_side.csv"] = [{"q_invA": float(q), "S_cc": float(s)} for q, s in zip(r["q_invA"], r["S_cc"])]
+            summary["sq_core_side"] = {"frames": r["n_frames"], **segregation_peak(r["q_invA"], r["S_cc"])}
+        if self.xray is not None and self.xray.n_frames:
+            rx = self.xray.result()
+            tables["iq_xray.csv"] = [{"q_invA": float(q), "I": float(s)} for q, s in zip(rx["q_invA"], rx["S_cc"])]
+            summary["giwaxs"] = {"frames": rx["n_frames"], **giwaxs_peaks(rx["q_invA"], rx["S_cc"])}
+        if self.has_glycol and self._gl_rows:
+            keys = ["gl_percolating", "gl_percolating_3d", "gl_perco_dim",
+                    "gl_largest_o_cluster_frac", "gl_frac_o_in_spanning"]
+            m = {k: float(np.mean([g[k] for g in self._gl_rows])) for k in keys}
+            summary["glycol_percolation"] = {
+                "frac_frames_percolating": m["gl_percolating"],
+                "frac_frames_percolating_3d": m["gl_percolating_3d"],
+                "mean_perco_dim": m["gl_perco_dim"],
+                "largest_o_cluster_frac_mean": m["gl_largest_o_cluster_frac"],
+                "frac_o_in_spanning_mean": m["gl_frac_o_in_spanning"],
+                "cutoff_A": self.gl_cutoff,
+                "cutoff_source": self.gl_cutoff_src,
+            }
+        return {"summary": summary, "tables": tables}

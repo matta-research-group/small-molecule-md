@@ -1,9 +1,9 @@
-# decorrgate — structural-decorrelation convergence gate for MD melts
+# Decorrelation gate — structural-decorrelation convergence for MD melts
 
-A small, dependency-light library that decides when a molecular **melt or liquid** is actually
-equilibrated, by testing whether its **slow structural modes have decorrelated** — not just
-whether density or potential energy have levelled off. It is **molecule-agnostic**: it knows
-nothing about chemistry, only how atoms are grouped into molecules.
+Part of the `mdwf.analysis` package (`mdwf.analysis.decorrelation`): decides when a molecular **melt or
+liquid** is actually equilibrated, by testing whether its **slow structural modes have decorrelated** — not
+just whether density or potential energy have levelled off. The gate itself is dependency-light (NumPy only)
+and **molecule-agnostic**: it knows nothing about chemistry, only how atoms are grouped into molecules.
 
 ## The problem
 
@@ -44,37 +44,41 @@ Using a cumulative measure is what lets "extend until decorrelated" actually wor
 
 ## Install
 
-The gate ships inside this repository as `src/mdwf/decorr`. From the repository root:
+The gate lives inside this repository at `src/mdwf/analysis/decorrelation` (no separate package). From the
+repository root:
 
 ```bash
-pip install -e .              # installs the package; core gate needs only NumPy
-pip install -e .[analysis]    # + MDAnalysis, for the `decorrgate` command-line trajectory reader
+pip install -e .              # installs mdwf; the gate itself needs only NumPy
+pip install -e .[analysis]    # + MDAnalysis etc., if you read trajectories to feed it
 pip install -e .[test]        # + pytest
 ```
 
-## Command-line use (offline, on a finished trajectory)
+## Offline use (on a finished trajectory)
 
-Assumes a melt of one species (atoms split into `--n-molecules` equal blocks):
+Read the per-frame whole-molecule positions from a finished trajectory (e.g. with MDAnalysis) and hand them
+to `analyse_series`, which replays the gate over the whole series — use it to **calibrate** `msd_factor` and
+`min_time` before gating a live run (see below):
 
-```bash
-decorrgate analyse \
-  --topology packed.pdb --trajectory melt.dcd \
-  --n-molecules 100 \
-  --min-time 20 --max-time 150 --extend 10 \
-  --f 1.0 --orient-max 0.1 \
-  --dt 100            # ps per frame, if the trajectory carries no time
+```python
+from mdwf.analysis.decorrelation import analyse_series, GateConfig
+
+reports = analyse_series(
+    times,                       # (n_frames,) in any one time unit
+    positions_iter,             # iterable of (n_molecules, n_atoms_per_molecule, 3), molecules whole
+    masses,                     # (n_atoms_per_molecule,) or (n_molecules, n_atoms_per_molecule)
+    GateConfig(min_time=20.0, max_time=150.0, extend_time=10.0, msd_factor=1.0, orient_max=0.1),
+    densities=densities,        # optional (n_frames,)
+)
+for r in reports:               # each r has msd_over_d2, orientation_corr, density_drift_percent, status
+    print(r.time, r.msd_over_d2, r.orientation_corr, r.status.name)
 ```
-
-It prints `msd/d²`, the orientational correlation and (optionally) the density drift at every
-frame, and the time the system first satisfies all criteria. Use it to **calibrate** `--f` and
-`--min-time` before gating a run (see below).
 
 ## Library use (online, inside any MD loop)
 
 The core is engine-agnostic — hand it NumPy arrays. Pseudocode for one segment:
 
 ```python
-from mdwf.decorr import ConvergenceGate, GateConfig, Status
+from mdwf.analysis.decorrelation import ConvergenceGate, GateConfig, Status
 
 gate = ConvergenceGate(GateConfig(
     min_time=20.0, max_time=150.0, extend_time=10.0,   # any one time unit, used consistently
@@ -101,7 +105,7 @@ while True:
 ## Choosing the parameters (calibration recipe)
 
 1. Run one equilibration longer than you think you need, saving frames every ~50–100 ps.
-2. `decorrgate analyse …` (or `analyse_series` in Python) and look at `msd/d²` and
+2. `analyse_series` (offline, in Python) and look at `msd/d²` and
    `orientation_corr` versus time for each species.
 3. Pick `msd_factor` (1.0 is a good default — one molecular diameter), confirm `orient_max`
    (0.1 is usually already met once translation is satisfied), and set `min_time` below the
